@@ -2,7 +2,7 @@ export const brl = (v) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'curre
 
 export const sumCost = (items) => items.reduce((s, i) => s + (Number(i.cost) || 0), 0)
 
-// MÃ©tricas de um preÃ§o: lucro, margem % e lucro por hora trabalhada
+// Métricas de um preço: lucro, margem % e lucro por hora trabalhada
 export function metrics(price, cost, prepMin) {
   if (price == null || price === '') return null
   const profit = Number(price) - Number(cost)
@@ -12,6 +12,7 @@ export function metrics(price, cost, prepMin) {
     perHour: prepMin > 0 ? (profit * 60) / prepMin : null,
   }
 }
+
 // ---------- Análises de vendas ----------
 export const revenue = (s) => s.unit_price * s.quantity
 export const cost = (s) => s.unit_cost * s.quantity
@@ -81,6 +82,65 @@ export function demand(temp) {
   if (temp > 25) return { text: 'Dia quente: boa chance de alta procura', color: 'bg-red-100 text-red-700' }
   if (temp >= 18) return { text: 'Temperatura agradável: procura moderada', color: 'bg-amber-100 text-amber-700' }
   return { text: 'Dia ameno: procura tende a ser menor', color: 'bg-sky-100 text-sky-700' }
+}
+
+// ---------- Pagamento ----------
+export const PAYMENT_META = {
+  pix: { label: 'Pix', badge: 'bg-teal-100 text-teal-700' },
+  dinheiro: { label: 'Dinheiro', badge: 'bg-emerald-100 text-emerald-700' },
+  cartao: { label: 'Cartão', badge: 'bg-indigo-100 text-indigo-700' },
+}
+
+export function byPayment(sales) {
+  const out = Object.fromEntries(Object.keys(PAYMENT_META).map((k) => [k, { total: 0, count: 0 }]))
+  for (const s of sales) {
+    const o = out[s.payment_method]
+    if (o) { o.total += revenue(s); o.count += 1 }
+  }
+  return out
+}
+
+// ---------- Cores por sabor ----------
+const FLAVOR_COLORS = [
+  [/morango/i, '#ec4899'], [/maracuj/i, '#f59e0b'], [/chocolate|cacau/i, '#92400e'], [/lim[aã]o/i, '#84cc16'],
+  [/uva/i, '#8b5cf6'], [/coco/i, '#94a3b8'], [/baunilha/i, '#fcd34d'], [/ovomaltine|doce de leite/i, '#b45309'],
+  [/menta/i, '#14b8a6'], [/abacaxi/i, '#eab308'], [/banana/i, '#facc15'], [/manga/i, '#fb923c'],
+]
+const PALETTE = ['#ec4899', '#f59e0b', '#8b5cf6', '#14b8a6', '#3b82f6', '#84cc16', '#ef4444', '#06b6d4']
+export const flavorColor = (name, i = 0) => FLAVOR_COLORS.find(([re]) => re.test(name))?.[1] ?? PALETTE[i % PALETTE.length]
+
+// ---------- Exportações ----------
+const fmtDate = (d) => d.toLocaleDateString('pt-BR')
+
+export function periodRange(periodId, sales) {
+  const end = new Date()
+  const days = PERIODS.find((p) => p.id === periodId)?.days
+  if (days === 0) return fmtDate(end)
+  let start
+  if (days == null) {
+    if (!sales.length) return fmtDate(end)
+    start = new Date(Math.min(...sales.map((s) => new Date(s.created_at))))
+  } else {
+    start = new Date(); start.setDate(start.getDate() - days)
+  }
+  return `${fmtDate(start)} a ${fmtDate(end)}`
+}
+
+export function summaryText(sales, periodId) {
+  const t = totals(sales)
+  const pay = byPayment(sales)
+  return [
+    '🥤 *Milk Shake - Fechamento*',
+    `📅 ${periodRange(periodId, sales)}`,
+    '',
+    `🥛 Copos vendidos: ${t.cups}`,
+    `💰 Faturamento: ${brl(t.revenue)}`,
+    `🧾 Custo: ${brl(t.cost)}`,
+    `📈 Lucro líquido: ${brl(t.profit)}`,
+    '',
+    '*Recebido por forma de pagamento*',
+    ...Object.entries(PAYMENT_META).map(([k, m]) => `${m.label}: ${brl(pay[k].total)}`),
+  ].join('\n')
 }
 
 export function toCsv(sales) {

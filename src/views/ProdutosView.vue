@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Plus, Trash2, Pencil, X, Trophy, Clock } from 'lucide-vue-next'
 import { useProductsStore } from '../stores/products'
+import ConfirmModal from '../components/ConfirmModal.vue'
 import { brl, sumCost, metrics } from '../lib/calc'
 
 const store = useProductsStore()
@@ -39,7 +40,11 @@ async function save() {
   saving.value = false
 }
 
-async function del(p) { if (confirm(`Excluir "${p.name}"?`)) await store.remove(p.id).catch(() => {}) }
+const toDelete = ref(null)
+async function confirmDelete() {
+  await store.remove(toDelete.value.id).catch(() => {})
+  toDelete.value = null
+}
 
 // Cálculos em tempo real por produto
 const rows = computed(() => store.items.map((p) => {
@@ -55,6 +60,11 @@ const bestId = computed(() => {
 // Simulador: copos na promoção para igualar o lucro de N copos no preço cheio
 const simQty = ref(10)
 const simId = ref('')
+// Pré-seleciona o primeiro sabor com promoção
+watch(rows, (list) => {
+  const withPromo = list.filter((r) => r.promo)
+  if (!withPromo.some((r) => r.id === simId.value)) simId.value = withPromo[0]?.id ?? ''
+}, { immediate: true })
 const sim = computed(() => {
   const r = rows.value.find((x) => x.id === simId.value) ?? rows.value.find((x) => x.promo)
   if (!r || !r.promo) return null
@@ -109,7 +119,7 @@ const tone = (v) => (v < 0 ? 'text-red-600' : 'text-emerald-600')
           </div>
           <div class="flex gap-1">
             <button class="rounded p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Editar" @click="startEdit(p)"><Pencil class="h-4 w-4" /></button>
-            <button class="rounded p-1.5 text-red-500 hover:bg-red-50" aria-label="Excluir" @click="del(p)"><Trash2 class="h-4 w-4" /></button>
+            <button class="rounded p-1.5 text-red-500 hover:bg-red-50" aria-label="Excluir" @click="toDelete = p"><Trash2 class="h-4 w-4" /></button>
           </div>
         </div>
 
@@ -169,5 +179,10 @@ const tone = (v) => (v < 0 ? 'text-red-600' : 'text-emerald-600')
         </button>
       </form>
     </div>
+    <ConfirmModal
+      v-if="toDelete" title="Excluir sabor?" confirm-label="Sim, excluir"
+      :message="`Tem certeza que deseja remover '${toDelete.name}' do cardápio? Essa ação não poderá ser desfeita.`"
+      @confirm="confirmDelete" @cancel="toDelete = null"
+    />
   </section>
 </template>

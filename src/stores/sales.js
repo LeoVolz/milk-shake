@@ -5,14 +5,15 @@ import { supabase } from '../lib/supabase'
 export const useSalesStore = defineStore('sales', () => {
   const items = ref([]) // vendas de hoje, mais recentes primeiro
   const history = ref([]) // todo o histórico
-  let historyLoaded = false
   const loading = ref(false)
   const error = ref(null)
+  let historyLoaded = false
 
   async function run(fn) {
     error.value = null
-    const { error: e } = await fn()
-    if (e) { error.value = e.message; throw e }
+    const res = await fn()
+    if (res.error) { error.value = res.error.message; throw res.error }
+    return res.data
   }
 
   async function fetchToday() {
@@ -40,7 +41,12 @@ export const useSalesStore = defineStore('sales', () => {
 
   const refresh = () => Promise.all([fetchToday(), historyLoaded && fetchAll()])
 
-  const create = async (s) => { await run(() => supabase.from('sales').insert(s)); await refresh() }
+  // Retorna a venda criada (usada pelo "Desfazer")
+  async function create(s) {
+    const row = await run(() => supabase.from('sales').insert(s).select().single())
+    await refresh()
+    return row
+  }
   const update = async (id, s) => { await run(() => supabase.from('sales').update(s).eq('id', id)); await refresh() }
   const remove = async (id) => { await run(() => supabase.from('sales').delete().eq('id', id)); await refresh() }
 
