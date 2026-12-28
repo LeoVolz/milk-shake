@@ -86,13 +86,14 @@ const kpis = computed(() => [
         <div>
           <h3 class="mb-2 text-xs font-medium text-slate-500">Melhores dias para vender (próximos 7 dias)</h3>
           <ol class="space-y-1.5">
-            <li v-for="(d, i) in rankedDays" :key="d.date" class="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+            <li v-for="(d, i) in rankedDays" :key="d.date" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-slate-50 px-3 py-2 text-sm">
               <span class="w-6 text-xs font-bold text-slate-400">{{ i + 1 }}º</span>
               <span class="w-[4.5rem] font-medium">{{ d.isToday ? 'Hoje' : d.label }}</span>
               <component :is="iconFor(d.code)" class="h-5 w-5 shrink-0 text-slate-500" :title="d.condition" />
               <span class="w-10 font-semibold">{{ d.tmax }}°</span>
               <span class="flex-1 text-xs text-slate-500">💧 {{ d.rain }}%</span>
-              <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="LEVELS[d.level].badge">{{ LEVELS[d.level].label }}</span>
+              <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="LEVELS[d.level].badge">{{ d.levelLabel }}</span>
+              <span v-if="d.note" class="w-full pl-8 text-xs text-slate-500">{{ d.note }}</span>
             </li>
           </ol>
         </div>

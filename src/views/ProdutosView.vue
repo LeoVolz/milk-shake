@@ -3,22 +3,47 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Plus, Trash2, Pencil, X, Trophy, Clock } from 'lucide-vue-next'
 import { useProductsStore } from '../stores/products'
 import ConfirmModal from '../components/ConfirmModal.vue'
+import BaseIngredients from '../components/BaseIngredients.vue'
+import PurchaseCalculator from '../components/PurchaseCalculator.vue'
+import { useBaseRecipeStore } from '../stores/baseRecipe'
 import { brl, sumCost, metrics } from '../lib/calc'
 
 const store = useProductsStore()
 onMounted(() => { store.fetchAll(); store.subscribe() })
 
-const blank = () => ({ id: null, name: '', ingredients: [{ name: '', cost: '' }], prep: 5, full: 20, promo: 15 })
+const tab = ref('flavors') // flavors | supplies
+const recipe = useBaseRecipeStore()
+
+// Custo = ingredientes base (padrão) + fruta + extras (copo, canudo...)
+const blank = () => ({
+  id: null, name: '', prep: 5, full: 20, promo: 15,
+  useBase: true, baseCost: recipe.costPerCup,
+  fruitCost: '', fruitMode: 'cup', // 'cup' = por copo, 'batch' = por receita
+  extras: [],
+})
 const form = reactive(blank())
 const open = ref(false)
 const saving = ref(false)
-const formCost = computed(() => sumCost(form.ingredients))
+
+const num = (v) => Number(v) || 0
+const fruitPerCup = computed(() => {
+  const v = num(form.fruitCost)
+  return form.fruitMode === 'batch' ? (num(recipe.recipe.yieldCups) > 0 ? v / num(recipe.recipe.yieldCups) : 0) : v
+})
+const formCost = computed(() => (form.useBase ? num(form.baseCost) : 0) + fruitPerCup.value + sumCost(form.extras))
+const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d
 
 function startNew() { Object.assign(form, blank()); open.value = true }
 function startEdit(p) {
+  const list = p.ingredients_json ?? []
+  const base = list.find((i) => i.base)
+  const fruit = list.find((i) => i.fruit)
   Object.assign(form, {
     id: p.id, name: p.name, prep: p.prep_time_minutes, full: p.price_full, promo: p.price_promo ?? '',
-    ingredients: p.ingredients_json.length ? p.ingredients_json.map((i) => ({ ...i })) : [{ name: '', cost: '' }],
+    useBase: !!base, baseCost: base?.cost ?? recipe.costPerCup,
+    fruitCost: fruit?.raw ?? '', fruitMode: fruit?.mode ?? 'cup',
+    // Produtos antigos (sem marcação) mantêm todos os itens como custos extras
+    extras: list.filter((i) => !i.base && !i.fruit).map((i) => ({ name: i.name, cost: i.cost })),
   })
   open.value = true
 }
@@ -27,11 +52,15 @@ async function save() {
   saving.value = true
   const payload = {
     name: form.name.trim(),
-    ingredients_json: form.ingredients.filter((i) => i.name.trim() || i.cost).map((i) => ({ name: i.name.trim(), cost: Number(i.cost) || 0 })),
+    ingredients_json: [
+      form.useBase && { name: 'Ingredientes base', cost: round(num(form.baseCost), 4), base: true },
+      num(form.fruitCost) > 0 && { name: 'Fruta', cost: round(fruitPerCup.value, 4), fruit: true, raw: num(form.fruitCost), mode: form.fruitMode },
+      ...form.extras.filter((i) => i.name.trim() || i.cost).map((i) => ({ name: i.name.trim(), cost: num(i.cost) })),
+    ].filter(Boolean),
     prep_time_minutes: Number(form.prep) || 0,
     price_full: Number(form.full) || 0,
     price_promo: form.promo === '' || form.promo == null ? null : Number(form.promo),
-    cost_unit: formCost.value,
+    cost_unit: round(formCost.value, 2),
   }
   try {
     form.id ? await store.update(form.id, payload) : await store.create(payload)
@@ -88,6 +117,18 @@ const tone = (v) => (v < 0 ? 'text-red-600' : 'text-emerald-600')
 
     <p v-if="store.error" class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ store.error }}</p>
 
+    <div class="flex gap-2">
+      <button v-for="[id, label] in [['flavors', 'Sabores'], ['supplies', 'Insumos & Calculadora']]" :key="id"
+        class="flex-1 rounded-lg border py-2.5 text-sm font-medium md:flex-none md:px-5"
+        :class="tab === id ? 'border-brand-600 bg-brand-600 text-white' : 'bg-white text-slate-600'" @click="tab = id">{{ label }}</button>
+    </div>
+
+    <div v-if="tab === 'supplies'" class="grid items-start gap-4 lg:grid-cols-2">
+      <BaseIngredients />
+      <PurchaseCalculator />
+    </div>
+
+    <template v-else>
     <!-- Simulador -->
     <div v-if="sim" class="rounded-xl border border-brand-500/30 bg-brand-50 p-4 text-sm">
       <div class="flex flex-wrap items-center gap-2">
@@ -142,6 +183,7 @@ const tone = (v) => (v < 0 ? 'text-red-600' : 'text-emerald-600')
         </table>
       </article>
     </div>
+    </template>
 
     <!-- Modal -->
     <div v-if="open" class="fixed inset-0 z-20 flex items-end justify-center bg-black/40 md:items-center" @click.self="open = false">
@@ -155,17 +197,46 @@ const tone = (v) => (v < 0 ? 'text-red-600' : 'text-emerald-600')
           <input v-model="form.name" required placeholder="Ex: Morango" :class="input" />
         </label>
 
-        <div class="mt-4">
-          <div class="mb-1 flex items-center justify-between text-sm">
-            <span>Custos por unidade</span>
-            <strong>{{ brl(formCost) }}</strong>
+        <div class="mt-4 space-y-3 text-sm">
+          <!-- Ingredientes base -->
+          <div class="rounded-xl bg-slate-50 p-3">
+            <label class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2"><input v-model="form.useBase" type="checkbox" class="h-4 w-4" /> Ingredientes base (padrão)</span>
+              <strong>{{ form.useBase ? brl(form.baseCost) : '—' }}</strong>
+            </label>
+            <p class="mt-1 text-xs text-slate-500">Leite condensado, creme de leite, leite e Tang, por copo.</p>
+            <p v-if="form.useBase && !recipe.costPerCup" class="mt-1 text-xs text-amber-600">Defina os preços na aba "Insumos & Calculadora".</p>
+            <button v-if="form.useBase && round(num(form.baseCost), 2) !== round(recipe.costPerCup, 2)" type="button" class="mt-1 text-xs text-brand-600 underline" @click="form.baseCost = recipe.costPerCup">
+              Atualizar para o valor atual ({{ brl(recipe.costPerCup) }})
+            </button>
           </div>
-          <div v-for="(ing, i) in form.ingredients" :key="i" class="mb-2 flex gap-2">
-            <input v-model="ing.name" placeholder="Insumo (ex: Leite)" :class="input" />
-            <input v-model="ing.cost" type="number" step="0.01" min="0" placeholder="R$" class="w-24 shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <button type="button" class="text-red-500" aria-label="Remover" :disabled="form.ingredients.length === 1" @click="form.ingredients.splice(i, 1)"><Trash2 class="h-4 w-4" /></button>
+
+          <!-- Fruta -->
+          <div>
+            <span>Custo da fruta</span>
+            <div class="mt-1 flex gap-2">
+              <input v-model="form.fruitCost" type="number" step="0.01" min="0" placeholder="R$" :class="input" />
+              <select v-model="form.fruitMode" class="shrink-0 rounded-lg border border-slate-300 px-2 text-sm">
+                <option value="cup">por copo</option>
+                <option value="batch">por receita ({{ recipe.recipe.yieldCups }} copos)</option>
+              </select>
+            </div>
           </div>
-          <button type="button" class="flex items-center gap-1 text-sm text-brand-600" @click="form.ingredients.push({ name: '', cost: '' })"><Plus class="h-4 w-4" /> Adicionar insumo</button>
+
+          <!-- Extras -->
+          <div v-if="form.extras.length">
+            <div v-for="(ing, i) in form.extras" :key="i" class="mb-2 flex gap-2">
+              <input v-model="ing.name" placeholder="Custo extra (ex: copo)" :class="input" />
+              <input v-model="ing.cost" type="number" step="0.01" min="0" placeholder="R$" class="w-24 shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <button type="button" class="text-red-500" aria-label="Remover" @click="form.extras.splice(i, 1)"><Trash2 class="h-4 w-4" /></button>
+            </div>
+          </div>
+          <button type="button" class="flex items-center gap-1 text-brand-600" @click="form.extras.push({ name: '', cost: '' })"><Plus class="h-4 w-4" /> Adicionar custo extra</button>
+
+          <div class="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2">
+            <span>Custo total por copo</span>
+            <strong class="text-brand-700">{{ brl(formCost) }}</strong>
+          </div>
         </div>
 
         <div class="mt-4 grid grid-cols-3 gap-3 text-sm">
