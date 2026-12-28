@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, watch } from 'vue'
 import { ref } from 'vue'
-import { CloudSun, CalendarDays, Clock, Trophy, Target, Sun, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudLightning, Snowflake, ThumbsUp } from 'lucide-vue-next'
+import { CloudSun, CalendarDays, Clock, Trophy, Target, Sun, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudLightning, Snowflake, ThumbsUp, ChevronDown } from 'lucide-vue-next'
 import BarChart from '../components/BarChart.vue'
 import PaymentSummary from '../components/PaymentSummary.vue'
 import { useSalesStore } from '../stores/sales'
@@ -12,6 +12,9 @@ const store = useSalesStore()
 const weather = ref(null)
 // Previsão: carrega separada do clima atual para que uma falha não afete o resto
 const forecast = ref(null)
+// Seta para recolher/expandir a previsão (lembra a escolha neste aparelho)
+const openForecast = ref(localStorage.getItem('milk_forecast_open') !== '0')
+watch(openForecast, (v) => localStorage.setItem('milk_forecast_open', v ? '1' : '0'))
 const forecastState = ref('loading') // loading | ok | error
 const icons = { sun: Sun, 'sun-cloud': CloudSun, cloud: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, storm: CloudLightning, snow: Snowflake }
 const iconFor = (code) => icons[weatherIcon(code)] ?? Cloud
@@ -75,8 +78,12 @@ const kpis = computed(() => [
 
     <!-- Previsão para vendas -->
     <div class="rounded-2xl border bg-white p-4">
-      <h2 class="mb-3 text-sm font-semibold">Previsão para Vendas</h2>
+      <button class="flex w-full items-center justify-between text-left" :class="openForecast && 'mb-3'" :aria-expanded="openForecast" @click="openForecast = !openForecast">
+        <h2 class="text-sm font-semibold">Previsão para Vendas</h2>
+        <ChevronDown class="h-5 w-5 text-slate-400 transition-transform" :class="openForecast && 'rotate-180'" />
+      </button>
 
+      <div v-show="openForecast">
       <div v-if="forecastState === 'loading'" class="grid animate-pulse gap-4 md:grid-cols-2">
         <div class="h-40 rounded-xl bg-slate-100" /><div class="h-40 rounded-xl bg-slate-100" />
       </div>
@@ -113,6 +120,7 @@ const kpis = computed(() => [
             {{ forecast.hours.length ? 'Sem previsão de chuva ou tempestade nos horários de venda hoje!' : 'Fora do horário de vendas por hoje.' }}
           </div>
         </div>
+      </div>
       </div>
     </div>
 
