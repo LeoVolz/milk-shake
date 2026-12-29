@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Minus, Plus, CloudSun, Banknote, QrCode, CreditCard, IceCreamCone, Check } from 'lucide-vue-next'
 import CurrencyInput from '../components/CurrencyInput.vue'
 import SalesList from '../components/SalesList.vue'
+import OldSaleModal from '../components/OldSaleModal.vue'
 import { useProductsStore } from '../stores/products'
 import { useSalesStore } from '../stores/sales'
 import { getWeather } from '../lib/weather'
@@ -80,6 +81,9 @@ async function register() {
   } catch { /* erro exibido via sales.error */ }
   busy.value = false
 }
+
+const oldOpen = ref(false)
+const onOldSaved = (s) => showToast(`Venda de ${new Date(s.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} lançada`, s.id)
 
 const dayTotal = computed(() => sales.items.reduce((s, v) => s + v.unit_price * v.quantity, 0))
 const seg = (on) => ['flex-1 rounded-xl border-2 py-3 font-medium transition', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600']
@@ -166,12 +170,14 @@ const seg = (on) => ['flex-1 rounded-xl border-2 py-3 font-medium transition', o
     </template>
 
     <div>
-      <div class="mb-2 flex items-baseline justify-between">
+      <div class="mb-2 flex items-center justify-between gap-2">
         <h2 class="font-semibold">Vendas de hoje</h2>
         <span class="text-sm text-slate-500">{{ sales.items.length }} · {{ brl(dayTotal) }}</span>
       </div>
+      <button class="mb-2 w-full rounded-xl border border-dashed py-2 text-sm font-medium text-brand-600 hover:bg-brand-50" @click="oldOpen = true">+ Lançar venda antiga</button>
       <SalesList :sales="sales.items" />
     </div>
+    <OldSaleModal v-if="oldOpen" @close="oldOpen = false" @saved="onOldSaved" />
 
     <!-- Toast -->
     <Transition enter-active-class="transition duration-200" enter-from-class="translate-y-2 opacity-0" leave-active-class="transition duration-150" leave-to-class="opacity-0">

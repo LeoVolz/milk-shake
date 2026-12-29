@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { Download, Copy, Check } from 'lucide-vue-next'
+import { Download, Copy, Check, Plus } from 'lucide-vue-next'
 import PaymentSummary from '../components/PaymentSummary.vue'
+import OldSaleModal from '../components/OldSaleModal.vue'
 import SalesList from '../components/SalesList.vue'
 import { useSalesStore } from '../stores/sales'
 import { brl, PERIODS, filterPeriod, byProduct, totals, toCsv, summaryText } from '../lib/calc'
@@ -10,6 +11,7 @@ const store = useSalesStore()
 onMounted(() => { store.fetchAll(); store.subscribe() })
 
 const period = ref('7')
+const oldOpen = ref(false)
 const sales = computed(() => filterPeriod(store.history, period.value))
 const rows = computed(() => byProduct(sales.value))
 const sum = computed(() => totals(sales.value))
@@ -45,6 +47,9 @@ async function copySummary() {
     <header class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">Relatórios</h1>
       <div class="flex gap-2">
+        <button class="flex items-center gap-1 rounded-lg border border-dashed border-brand-500 bg-white px-3 py-2 text-sm font-medium text-brand-600" @click="oldOpen = true">
+          <Plus class="h-4 w-4" /> Lançar venda antiga
+        </button>
         <button :disabled="!sales.length" class="flex items-center gap-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-40" @click="copySummary">
           <component :is="copied ? Check : Copy" class="h-4 w-4" /> {{ copied ? 'Copiado!' : 'Copiar resumo' }}
         </button>
@@ -102,5 +107,6 @@ async function copySummary() {
         </button>
       </div>
     </template>
+    <OldSaleModal v-if="oldOpen" @close="oldOpen = false" />
   </section>
 </template>

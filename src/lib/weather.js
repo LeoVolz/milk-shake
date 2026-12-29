@@ -1,3 +1,5 @@
+import { footTraffic } from './traffic'
+
 const CURITIBA = { lat: -25.4284, lon: -49.2733 }
 const BASE = 'https://api.open-meteo.com/v1/forecast'
 
@@ -162,4 +164,22 @@ export async function getForecast(coords) {
 
   const hours = (byDate[today] ?? []).filter((x) => x.hour >= nowHour)
   return { days, hours }
+}
+
+// Top horários de hoje: clima (calor, céu, chuva) + fluxo estimado de pessoas.
+// Horários com chuva, tempestade ou céu encoberto ficam de fora (aparecem nos alertas).
+export function bestHours(hours, ctx, n = 4) {
+  const peak = Math.max(...hours.map((h) => h.temp))
+  const heatBoost = ctx.isSpecial ? 1.25 : 1 // feriado/férias: calor pesa mais
+  return hours
+    .filter((h) => !h.reason)
+    .map((h) => {
+      const traffic = footTraffic(h.hour, ctx)
+      const score = Math.round(heatScore(h.temp) * heatBoost + skyScore(h.code) - h.rain * 0.4 + traffic.score)
+      const heat = h.temp >= 28 && h.temp >= peak ? 'Pico de calor' : h.temp >= 26 ? 'Calor' : ''
+      const reasons = [heat, ...traffic.labels].filter(Boolean)
+      return { ...h, score, text: (reasons.join(' + ') || 'Tempo firme') + (ctx.tag ? ` (${ctx.tag})` : '') }
+    })
+    .sort((a, b) => b.score - a.score || a.hour - b.hour)
+    .slice(0, n)
 }

@@ -4,8 +4,10 @@ import { ref } from 'vue'
 import { CloudSun, CalendarDays, Clock, Trophy, Target, Sun, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudLightning, Snowflake, ThumbsUp, ChevronDown } from 'lucide-vue-next'
 import BarChart from '../components/BarChart.vue'
 import PaymentSummary from '../components/PaymentSummary.vue'
+import GoalBar from '../components/GoalBar.vue'
 import { useSalesStore } from '../stores/sales'
-import { getWeather, getForecast, weatherIcon, LEVELS } from '../lib/weather'
+import { getWeather, getForecast, bestHours, weatherIcon, LEVELS } from '../lib/weather'
+import { dayContext } from '../lib/traffic'
 import { brl, totals, filterPeriod, byProduct, insights, demand, flavorColor } from '../lib/calc'
 
 const store = useSalesStore()
@@ -20,6 +22,11 @@ const icons = { sun: Sun, 'sun-cloud': CloudSun, cloud: Cloud, fog: CloudFog, dr
 const iconFor = (code) => icons[weatherIcon(code)] ?? Cloud
 const rankedDays = computed(() => [...(forecast.value?.days ?? [])].sort((a, b) => b.score - a.score || a.date.localeCompare(b.date)))
 const badHours = computed(() => (forecast.value?.hours ?? []).filter((h) => h.reason))
+
+// Feriado / Férias: detectado pelo calendário, com chave manual (null = automático)
+const special = ref(null)
+const ctx = computed(() => dayContext(new Date(), special.value))
+const topHours = computed(() => bestHours(forecast.value?.hours ?? [], ctx.value))
 
 onMounted(() => {
   getForecast().then((f) => { forecast.value = f; forecastState.value = 'ok' }).catch(() => (forecastState.value = 'error'))
@@ -45,13 +52,19 @@ const hours = computed(() => {
   }
 })
 
-// Meta diária (salva no navegador)
-const saved = JSON.parse(localStorage.getItem('milk_goal') ?? 'null')
-const goal = reactive(saved ?? { mode: 'revenue', value: 200 })
-watch(goal, (g) => localStorage.setItem('milk_goal', JSON.stringify(g)), { deep: true })
-const done = computed(() => (goal.mode === 'revenue' ? today.value.revenue : today.value.cups))
-const progress = computed(() => (goal.value > 0 ? Math.min(100, (done.value / goal.value) * 100) : 0))
-const fmtGoal = (v) => (goal.mode === 'revenue' ? brl(v) : `${v} copos`)
+// Metas diárias (salvas no navegador, uma chave para cada)
+const KEY_REV = 'milk_goal_revenue', KEY_CUPS = 'milk_goal_cups'
+const old = JSON.parse(localStorage.getItem('milk_goal') ?? 'null') // formato antigo: migra e remove
+if (old?.value > 0) {
+  const k = old.mode === 'cups' ? KEY_CUPS : KEY_REV
+  if (localStorage.getItem(k) == null) localStorage.setItem(k, old.value)
+}
+localStorage.removeItem('milk_goal')
+const loadGoal = (key, fallback) => (Number(localStorage.getItem(key)) > 0 ? Number(localStorage.getItem(key)) : fallback)
+const goalRevenue = ref(loadGoal(KEY_REV, 200))
+const goalCups = ref(loadGoal(KEY_CUPS, 10))
+watch(goalRevenue, (v) => localStorage.setItem(KEY_REV, v))
+watch(goalCups, (v) => localStorage.setItem(KEY_CUPS, v))
 
 const kpis = computed(() => [
   { label: 'Faturamento', main: brl(today.value.revenue), sub: `Total: ${brl(all.value.revenue)}`, hint: 'hoje' },
@@ -105,7 +118,27 @@ const kpis = computed(() => [
           </ol>
         </div>
 
-        <div>
+        <div class="space-y-5">
+          <div>
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <h3 class="text-xs font-medium text-slate-500">Melhores horários para vender hoje</h3>
+              <button type="button" role="switch" :aria-checked="ctx.isSpecial" class="flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs"
+                :class="ctx.isSpecial ? 'border-amber-300 bg-amber-50 text-amber-700' : 'text-slate-500'" @click="special = !ctx.isSpecial">
+                <span class="h-2 w-2 rounded-full" :class="ctx.isSpecial ? 'bg-amber-500' : 'bg-slate-300'" /> Feriado / Férias
+              </button>
+            </div>
+            <ol v-if="topHours.length" class="space-y-1.5">
+              <li v-for="(h, i) in topHours" :key="h.hour" class="flex items-center gap-2 rounded-xl px-3 py-2 text-sm" :class="i < 2 ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'">
+                <span class="w-6 text-xs font-bold opacity-60">{{ i + 1 }}º</span>
+                <span class="font-semibold">{{ h.hour }}h</span>
+                <span>· {{ h.temp }}°C ·</span>
+                <span class="flex-1">{{ h.text }}</span>
+              </li>
+            </ol>
+            <p v-else class="rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">Nenhum horário bom restante hoje.</p>
+          </div>
+
+          <div>
           <h3 class="mb-2 text-xs font-medium text-slate-500">Horários ruins / Alerta de hoje</h3>
           <ul v-if="badHours.length" class="space-y-1.5">
             <li v-for="h in badHours" :key="h.hour" class="flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -119,6 +152,7 @@ const kpis = computed(() => [
             <ThumbsUp class="h-5 w-5 shrink-0" />
             {{ forecast.hours.length ? 'Sem previsão de chuva ou tempestade nos horários de venda hoje!' : 'Fora do horário de vendas por hoje.' }}
           </div>
+          </div>
         </div>
       </div>
       </div>
@@ -126,19 +160,10 @@ const kpis = computed(() => [
 
     <!-- Meta do dia -->
     <div class="rounded-xl border bg-white p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 text-sm font-semibold"><Target class="h-4 w-4 text-brand-600" /> Meta do dia</h2>
-        <div class="flex items-center gap-2 text-sm">
-          <select v-model="goal.mode" class="rounded-lg border px-2 py-1"><option value="revenue">Faturamento (R$)</option><option value="cups">Copos</option></select>
-          <input v-model.number="goal.value" type="number" min="1" class="w-24 rounded-lg border px-2 py-1" aria-label="Valor da meta" />
-        </div>
-      </div>
-      <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
-        <div class="h-full rounded-full transition-all" :class="progress >= 100 ? 'bg-emerald-500' : 'bg-brand-500'" :style="{ width: progress + '%' }" />
-      </div>
-      <div class="mt-1.5 flex justify-between text-xs text-slate-500">
-        <span>{{ fmtGoal(done) }} de {{ fmtGoal(goal.value || 0) }}</span>
-        <span class="font-medium" :class="progress >= 100 && 'text-emerald-600'">{{ progress >= 100 ? 'Meta batida! 🎉' : Math.round(progress) + '%' }}</span>
+      <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold"><Target class="h-4 w-4 text-brand-600" /> Meta do dia</h2>
+      <div class="grid gap-3 md:grid-cols-2">
+        <GoalBar v-model="goalRevenue" title="Faturamento (R$)" :done="today.revenue" money />
+        <GoalBar v-model="goalCups" title="Copos vendidos" :done="today.cups" />
       </div>
     </div>
 
